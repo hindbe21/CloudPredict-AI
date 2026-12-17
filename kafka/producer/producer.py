@@ -100,6 +100,7 @@ def main():
     ap.add_argument("--per-file", type=int, default=0,
                     help="N lignes max par CSV (échantillon multi-jours), 0 = tout")
     ap.add_argument("--bootstrap", default="localhost:9092")
+    ap.add_argument("--topic", default=TOPIC, help="Topic de destination")
     ap.add_argument("--delay", type=float, default=0.0, help="pause entre messages (s)")
     ap.add_argument("--every", type=int, default=1, help="1 ligne sur N (échantillon réparti)")
     ap.add_argument("--disk-percent", type=int, default=0,
@@ -144,7 +145,7 @@ def main():
         while True:
             try:
                 producer.produce(
-                    TOPIC,
+                    args.topic,
                     key=(event.get("serial_number") or "").encode(),
                     value=json.dumps(event).encode(),
                     callback=on_delivery,
