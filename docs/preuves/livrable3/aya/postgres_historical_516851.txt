@@ -1,0 +1,19 @@
+Validation locale du 17 décembre 2026
+
+Source HDFS : /cloudpredict/predictions/livrable2_run01_v1_reconstructed
+Checkpoint : /cloudpredict/checkpoints/postgres_livrable2_run01_v1_reconstructed
+Paramètres : --available-now --batch-size 100 --partitions 8
+Cluster : deux exécutants, un cœur et 512 Mo chacun.
+Écriture depuis les workers, transaction par partition ; JSON bruts conservés.
+
+Premier passage : huit micro-lots, 516851 lignes transférées sans erreur.
+Deuxième passage avec le même checkpoint : terminé sans erreur, aucun
+nouveau micro-lot ; contrôle SQL ci-dessous après cette reprise.
+Ce contrôle ne constitue pas un test de coupure pendant une transaction.
+
+kafka_topic             |  model_version   | observations | alertes | invalides | json_absents 
+-------------------------------------+------------------+--------------+---------+-----------+--------------
+ cloudpredict.metrics.inference-demo | v1_reconstructed |           10 |       0 |         0 |            0
+ cloudpredict.metrics.multiday-v1    | v1_reconstructed |        10307 |      84 |         0 |            0
+ cloudpredict.metrics.raw            | v1_reconstructed |       516851 |    2236 |         0 |            0
+(3 rows)

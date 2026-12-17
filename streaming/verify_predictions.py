@@ -14,7 +14,7 @@ def main():
              .getOrCreate())
     try:
         spark.sparkContext.setLogLevel("WARN")
-        # Ne pas materialiser raw_json : il est volumineux et inutile ici.
+        # Exclusion du JSON brut pour limiter la memoire du controle.
         df = spark.read.parquet(args.path).select(
             "date", "serial_number", "risk_score", "prediction", "alert", "status",
             "model_version", "is_invalid", "kafka_topic", "kafka_partition", "kafka_offset",

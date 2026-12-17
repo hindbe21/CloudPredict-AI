@@ -48,7 +48,6 @@ def main():
         model.write().overwrite().save(FINAL + "/pipeline")
         print("Pipeline final enregistre dans", FINAL + "/pipeline")
 
-    # Toujours evaluer le pipeline recharge, sans la colonne cible
     model = PipelineModel.load(FINAL + "/pipeline")
     clf = model.stages[-1]
     print(f"RECHARGEMENT OK : seuil={clf.getThreshold()} regParam={clf.getRegParam()} "

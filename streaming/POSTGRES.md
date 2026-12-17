@@ -7,10 +7,12 @@ Kafka → Spark ML → prédictions HDFS → Spark Streaming → PostgreSQL
 ```
 
 `predictions_to_postgres.py` suit les nouveaux fichiers Parquet, puis écrit
-chaque micro-lot dans une transaction PostgreSQL. Les insertions sont
-effectuées sur le driver, par groupes de 500 lignes, sans collecter tout
-le dataset en mémoire. Cette version vise la démonstration et des volumes
-modérés ; l’écriture PostgreSQL est séquentielle sur le driver.
+chaque micro-lot depuis les workers vers PostgreSQL. Le micro-lot est
+réparti en huit partitions ; chaque partition utilise une connexion et
+une transaction, avec des groupes de 100 lignes. Ces paramètres se règlent
+avec `--partitions` et `--batch-size`. Avec les deux workers à un cœur,
+deux partitions au maximum écrivent simultanément. Seuls les compteurs
+de lignes remontent au driver, jamais les partitions ni les JSON bruts.
 
 La table `predictions` conserve les scores, décisions, identifiants,
 métadonnées Kafka, messages bruts et version du modèle. Les événements
@@ -68,9 +70,14 @@ invalide. Cela valide le transfert, pas la performance prédictive du modèle.
 
 La clé primaire est `(kafka_topic, kafka_partition, kafka_offset, model_version)`.
 L’instruction `ON CONFLICT DO NOTHING` empêche d’ajouter deux fois une même
-prédiction après un rejeu. Un échec avant le commit annule la transaction.
-Un échec après le commit mais avant la validation du checkpoint peut provoquer
-un rejeu ; la clé primaire évite alors les insertions répétées.
+prédiction après un rejeu. Un échec avant le commit annule la transaction
+de la partition concernée. D'autres partitions peuvent déjà avoir validé
+leur transaction : le micro-lot n'est donc pas une transaction SQL unique.
+Un échec après un commit mais avant la validation du checkpoint peut provoquer
+un rejeu ; la clé primaire évite alors les insertions répétées. Le checkpoint
+avance seulement quand toutes les partitions du micro-lot ont réussi.
+En cas de réessai Spark, vérifier le total SQL : les compteurs des seules
+tentatives finales peuvent omettre des insertions déjà validées.
 
 1. Relancer exactement le transfert avec le même checkpoint : le compte SQL
    doit rester cinq.
@@ -101,8 +108,21 @@ checkpoint neuf a lu cinq lignes et effectué zéro nouvelle insertion ;
 le compte SQL est resté à cinq. L’anti-doublonnage par clé primaire et
 `ON CONFLICT` est ainsi vérifié sur ce rejeu.
 
-Les KPI batch vers PostgreSQL, le dashboard, l’exécution simultanée des
-deux jobs et les essais de panne pendant une transaction restent à réaliser.
+Les KPI batch, le dashboard et la campagne multi-jours ont ensuite été
+intégrés (voir `docs/integration_livrable3.md`). Une indisponibilité avant
+connexion a ensuite été testée avec reprise automatique : voir
+`docs/tests_resilience.md`. Les coupures pendant un commit et les crashs
+du driver restent à tester. Les reprises des erreurs de connexion se
+règlent avec `--db-retries` et `--retry-delay` ; elles sont bornées.
+
+Le transfert historique du 17 décembre 2026 a validé 516 851 prédictions,
+2 236 observations en alerte, zéro entrée invalide et aucun JSON brut
+absent, avec deux exécutants de 512 Mo. Le précédent `toLocalIterator`
+matérialisait une partition entière avant le découpage SQL et provoquait
+un manque de mémoire ; les écritures ont été déplacées sur les workers.
+Le test utilise les valeurs `--batch-size 100 --partitions 8` et conserve
+le checkpoint de la tentative initiale. Les commandes détaillées figurent
+dans `streaming/HISTORICAL_INFERENCE.md`.
 
 Captures : `postgres_predictions_5.png` et `postgres_replay_5.png`, dans
 `docs/preuves/livrable3/aya/` pour cette démonstration.
