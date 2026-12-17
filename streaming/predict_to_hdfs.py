@@ -29,6 +29,11 @@ def parse_events(source, schema):
     ).withColumn("payload", F.from_json("raw_json", schema, {
         "mode": "PERMISSIVE", "columnNameOfCorruptRecord": "_corrupt_record"
     })).select("*", "payload.*").drop("payload")
+    return prepare_events(df)
+
+
+def prepare_events(df):
+    """Nettoyage commun aux entrees Kafka et aux Parquet Bronze existants."""
     df = (df.withColumn("date", F.to_date("date", "yyyy-MM-dd"))
           .withColumn("serial_number", F.trim("serial_number"))
           .withColumn("model", F.trim("model")))

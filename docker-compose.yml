@@ -187,6 +187,23 @@ services:
       retries: 20
     restart: unless-stopped
 
+  dashboard:
+    build:
+      context: ./dashboard
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-cloudpredict}
+      PGUSER: ${POSTGRES_USER:-cloudpredict}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - cloudpredict-net
+
 networks:
   cloudpredict-net:
     driver: bridge

@@ -58,6 +58,8 @@ def main():
         parser.error("Le checkpoint doit etre distinct du repertoire de predictions.")
     spark = (SparkSession.builder.appName("CloudPredict-Predictions-Postgres")
              .config("spark.sql.session.timeZone", "UTC")
+             .config("spark.sql.parquet.enableVectorizedReader", "false")
+             .config("spark.sql.files.maxPartitionBytes", "16777216")
              .config("spark.hadoop.dfs.replication", "2").getOrCreate())
     query = None
     try:
@@ -67,7 +69,7 @@ def main():
         missing = set(COLUMNS) - set(schema.fieldNames())
         if missing:
             raise ValueError(f"Colonnes absentes : {sorted(missing)}")
-        source = (spark.readStream.schema(schema).option("maxFilesPerTrigger", 4)
+        source = (spark.readStream.schema(schema).option("maxFilesPerTrigger", 1)
                   .parquet(args.input))
         writer = (source.writeStream.foreachBatch(write_batch)
                   .option("checkpointLocation", args.checkpoint)
