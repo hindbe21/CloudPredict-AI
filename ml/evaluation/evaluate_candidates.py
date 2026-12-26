@@ -45,12 +45,10 @@ def main():
 
     rows = []
     for name in MODELS:
-        # 1) Rechargement du pipeline et inférence sans la cible
         model = PipelineModel.load(f"{AYA}/{name}/pipeline")
         n = model.transform(val.drop(TARGET).limit(20)).select("prediction").count()
         print(f"RECHARGEMENT {name} : OK ({n} predictions sans la cible)")
 
-        # 2) Métriques à partir des prédictions d'Aya
         preds = spark.read.parquet(f"{AYA}/{name}/validation_predictions")
         df = preds.select(
             "serial_number",

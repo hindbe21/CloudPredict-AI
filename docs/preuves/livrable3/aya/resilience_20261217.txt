@@ -1,0 +1,42 @@
+Campagne de validation du 17 decembre 2026
+Topic : cloudpredict.metrics.resilience-20261217
+Entrees synthetiques : 5 valides, 3 invalides.
+Invalides : JSON malforme, serial_number vide, capacity_bytes null.
+
+Worker : arret de spark-worker-1 pendant l'inference continue.
+Application : app-20261217195322-0023
+19:53:51 ERROR TaskSchedulerImpl: Lost executor 0 on 172.18.0.7: Worker shutting down
+Observation REST suivante : executant 4 actif sur 172.18.0.8:38379.
+8 messages envoyes apres l'arret du premier worker ; livraison confirmee.
+Inference terminee sans erreur ; worker 1 redemarre apres le test.
+
+PostgreSQL : service arrete avant le transfert, puis retabli apres une
+erreur OperationalError et le message de reprise du micro-lot.
+La meme soumission app-20261217195507-0024 a termine sans relance manuelle.
+Extraits observes :
+Lot 0 : 0 lignes lues, 0 nouvelles insertions ; transactions par partition validees
+psycopg2.OperationalError: could not translate host name "postgres" to address: No address associated with hostname
+psycopg2.OperationalError: could not translate host name "postgres" to address: Name or service not known
+psycopg2.OperationalError: could not translate host name "postgres" to address: No address associated with hostname
+psycopg2.OperationalError: could not translate host name "postgres" to address: Name or service not known
+psycopg2.OperationalError: could not translate host name "postgres" to address: No address associated with hostname
+Lot 1 : connexion PostgreSQL interrompue ; reprise 1/6 dans 3.0s
+psycopg2.OperationalError: could not translate host name "postgres" to address: No address associated with hostname
+Lot 1 : 2 lignes lues, 2 nouvelles insertions ; transactions par partition validees
+Lot 2 : 1 lignes lues, 1 nouvelles insertions ; transactions par partition validees
+Lot 3 : 2 lignes lues, 2 nouvelles insertions ; transactions par partition validees
+Lot 4 : 1 lignes lues, 1 nouvelles insertions ; transactions par partition validees
+Lot 5 : 2 lignes lues, 2 nouvelles insertions ; transactions par partition validees
+TRANSFERT POSTGRES TERMINE SANS ERREUR
+
+Controle HDFS : 8 sorties, 3 invalides, 0 alerte,
+0 doublon d'offset et 0 decision incoherente.
+Controle SQL : scored=5 ; invalid_input=3, tous sans score/prediction/alerte.
+Relance PostgreSQL avec le meme checkpoint : terminee sans nouveau lot.
+Compte SQL final de ce topic : 8.
+Campagnes precedentes conservees : demo=10 ; multiday=10307 ; raw=516851 ; validation=10.
+
+Limites : perte d'un executant suivie d'une injection, pas une panne en
+plein calcul ni une coupure au milieu d'un commit. Les reprises sont bornees.
+Pas de preuve de redemarrage automatique du driver apres crash du processus.
+PostgreSQL et les deux workers sont retablis en fin de test.

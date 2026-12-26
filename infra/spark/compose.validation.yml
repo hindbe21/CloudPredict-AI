@@ -1,0 +1,18 @@
+# Extension explicite pour les trois applications simultanees.
+# docker compose -f docker-compose.yml -f infra/spark/compose.validation.yml up -d spark-worker-validation
+services:
+  spark-worker-validation:
+    image: cloudpredict-spark-ml:3.5.7-v1
+    hostname: spark-worker-validation
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - --cores
+      - "1"
+      - --memory
+      - "1g"
+      - spark://spark-master:7077
+    depends_on:
+      - spark-master
+    networks:
+      - cloudpredict-net

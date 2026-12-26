@@ -5,9 +5,10 @@
 Le test multi-jours est terminé : 10 307 prédictions sont dans PostgreSQL,
 avec 84 observations en alerte, zéro entrée invalide et trois dates.
 Les KPI de ce jeu et ceux du livrable 2 sont disponibles dans le dashboard.
-L’essai complémentaire d’inférence sur 516 851 relevés a réussi dans HDFS,
-mais son transfert SQL a échoué par manque de mémoire. Il est conservé comme
-limite de passage à l’échelle, sans relance nécessaire pour la démonstration.
+L’inférence complémentaire sur 516 851 relevés et son transfert SQL sont
+validés : 2 236 observations en alerte, zéro entrée invalide. Le transfert
+utilise désormais huit partitions et des groupes SQL de 100 lignes depuis
+les workers, sans rapatrier les partitions sur le driver.
 
 Pour terminer maintenant : conserver les captures, relire
 `docs/integration_livrable3.md`, publier les modifications sur

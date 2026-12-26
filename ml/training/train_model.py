@@ -76,7 +76,6 @@ def main():
         fitted.write().save(destination + "/pipeline")
         print(f"Pipeline sauvegarde ; entrainement : {elapsed:.1f} secondes", flush=True)
 
-        # Controle du modele sauvegarde, sans cible ni poids a l'inference.
         reloaded = PipelineModel.load(destination + "/pipeline")
         probe = validation.drop("label").limit(20)
         rows = reloaded.transform(probe).select("prediction", "probability").collect()

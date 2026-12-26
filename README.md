@@ -31,6 +31,16 @@ le PC d’intégration a été reconstruit après l’indisponibilité du PC de 
 Il est identifié par `v1_reconstructed`. Les résultats Test du modèle original
 ne sont pas automatiquement attribués à cet artefact reconstruit.
 
+Un audit séparé du modèle reconstruit a ensuite été réalisé, avec paramètres
+et seuil figés, sur le même jeu Test : précision 0,624 %, rappel 37,59 %,
+F1 1,23 % et AUC-PR 0,02217. Voir le
+[protocole et les résultats de cet audit](ml/evaluation/RECONSTRUCTED_TEST.md).
+Les nombreuses fausses alertes restent une limite du modèle.
+
+Les [tests de reprise et d'entrées invalides](docs/tests_resilience.md)
+valident la réallocation d'un exécutant, une indisponibilité temporaire
+de PostgreSQL et trois rejets tracés, sur une campagne synthétique isolée.
+
 ## Organisation du code
 
 | Dossier | Contenu |
@@ -98,10 +108,11 @@ Le test multi-jours a ensuite confirmé 10 307 événements sur trois dates,
 sans entrée invalide ni doublon d’offset. Le dashboard présente ces prédictions
 et, séparément, les KPI historiques des deux campagnes.
 
-L’inférence sur les 516 851 relevés du livrable 2 a réussi dans HDFS, mais
-le transfert de toutes ces prédictions vers PostgreSQL a échoué par manque
-de mémoire. Les 516 851 observations de l’onglet historique correspondent
-aux KPI batch, pas à un transfert SQL de toutes les prédictions.
+L’inférence sur les 516 851 relevés du livrable 2 et leur transfert vers
+PostgreSQL sont validés : 2 236 observations en alerte et zéro entrée invalide.
+Le manque de mémoire initial a été résolu par une écriture depuis les workers,
+en huit partitions et groupes SQL de 100 lignes. Les KPI historiques restent
+distincts des prédictions et de leurs alertes.
 
 ## Données et limites
 

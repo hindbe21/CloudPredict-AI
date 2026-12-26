@@ -37,7 +37,6 @@ def prepare_events(df):
     df = (df.withColumn("date", F.to_date("date", "yyyy-MM-dd"))
           .withColumn("serial_number", F.trim("serial_number"))
           .withColumn("model", F.trim("model")))
-    # Meme nettoyage des valeurs non finies que la preparation de Hind.
     for name in SMART:
         df = df.withColumn(name, F.when(
             F.isnan(name) | (F.abs(F.col(name)) == float("inf")),
@@ -56,7 +55,6 @@ def predict_events(events, pipeline):
     events = (events.withColumn("model_version", F.lit(MODEL_VERSION))
               .withColumn("model_path", F.lit(MODEL_PATH))
               .withColumn("threshold", F.lit(THRESHOLD)))
-    # Ni failure, ni label futur ne sont utilises par le modele.
     valid = events.filter(~F.col("is_invalid")).drop("failure", "failure_next_7_days", "label")
     positive_score = F.udf(lambda vector: float(vector[1]) if vector is not None else None, "double")
     scored = pipeline.transform(valid).withColumn("risk_score", positive_score("probability"))
@@ -80,7 +78,10 @@ def main():
     parser.add_argument("--output", default="hdfs://namenode:9000/cloudpredict/predictions/inference_demo_v1")
     parser.add_argument("--checkpoint", default="hdfs://namenode:9000/cloudpredict/checkpoints/inference_demo_v1")
     parser.add_argument("--available-now", action="store_true")
+    parser.add_argument("--run-seconds", type=int, help="Arret propre apres une duree de validation")
     args = parser.parse_args()
+    if args.run_seconds is not None and args.run_seconds < 1:
+        parser.error("--run-seconds doit etre strictement positif.")
     if args.output.rstrip("/") == args.checkpoint.rstrip("/"):
         parser.error("Les chemins des predictions et du checkpoint doivent differer.")
     spark = (SparkSession.builder.appName("CloudPredict-Inference-Kafka-HDFS")
@@ -108,7 +109,10 @@ def main():
         query = writer.start()
         print("Modele charge :", MODEL_PATH, flush=True)
         print("Predictions :", args.output, flush=True)
-        query.awaitTermination()
+        if args.run_seconds is None:
+            query.awaitTermination()
+        elif not query.awaitTermination(args.run_seconds):
+            query.stop()
         print("INFERENCE TERMINEE SANS ERREUR", flush=True)
         if query.lastProgress:
             print(json.dumps(query.lastProgress, indent=2), flush=True)

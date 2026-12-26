@@ -25,7 +25,7 @@ def main():
     full = PipelineModel.load(AYA)
     old = full.stages[-1]
     assert isinstance(old, LogisticRegressionModel), type(old)
-    # Pretraitement d'Aya, deja ajuste sur Train uniquement
+    # Pretraitement deja ajuste sur Train.
     prep = PipelineModel(stages=full.stages[:-1])
     label, weight, feats = old.getLabelCol(), old.getWeightCol(), old.getFeaturesCol()
 
@@ -57,7 +57,6 @@ def main():
     p, r, reg, enet, model = best
     print(f"MEILLEUR regParam={reg} elasticNet={enet} pr_auc={p:.6f} roc_auc={r:.6f}")
 
-    # Choix du seuil sur Validation
     second = F.udf(lambda v: float(v[1]), "double")
     scored = (model.transform(val)
               .select("serial_number", label, second(model.getProbabilityCol()).alias("s"))

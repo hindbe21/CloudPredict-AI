@@ -132,12 +132,34 @@ Preuve : [Total PostgreSQL à dix lignes](preuves/livrable3/aya/postgres_continu
 
 - Compléter les captures du dashboard et préparer une démonstration courte.
 - Faire relire l’intégration et les limites par Hind et Zohra avant fusion.
-- Les essais de panne pendant une transaction et l’optimisation du transfert
-  volumineux restent des limites ou prolongements, sans être déclarés validés.
+- La réallocation après perte d'un exécutant et la reprise après indisponibilité
+  PostgreSQL sont testées, ainsi que trois entrées invalides. Les coupures en
+  cours de commit et les crashs du driver restent à tester ; voir `tests_resilience.md`.
 
 L’application démontre le traitement d’événements et la persistance des
-prédictions. Les limites de précision du modèle original et l’absence
-d’évaluation Test du pipeline reconstruit restent documentées.
+prédictions. Le pipeline reconstruit a ensuite été évalué sans ajustement,
+comme décrit ci-dessous ; sa précision reste faible.
+
+## Audit Test du pipeline reconstruit
+
+Le 17 décembre 2026, le jeu Test fourni par Hind a été ajouté dans HDFS
+et évalué avec le pipeline sauvegardé `v1_reconstructed`. L'empreinte du
+classifieur et les paramètres figés ont été vérifiés : `regParam=0.01`,
+`elasticNetParam=0.5`, seuil `0.99`. Aucun entraînement ni tuning n'a été fait.
+
+Sur 1 618 193 observations du 1er au 24 décembre 2025, dont 133 positives :
+précision 0,623830 %, rappel 37,593985 %, F1 1,227295 %, AUC-PR 0,0221696858
+et AUC-ROC 0,8114329176. La matrice de confusion contient 50 vrais positifs,
+7 965 faux positifs, 83 faux négatifs et 1 610 095 vrais négatifs.
+
+Les comptes portent sur les observations disque/jour, pas sur les disques
+distincts. Les résultats concordent avec ceux de Zohra aux arrondis près,
+mais sont enregistrés séparément pour cet artefact. Ce Test ayant déjà
+servi au modèle original, il s'agit d'un audit, sans nouveau choix de modèle.
+La faible précision et les nombreuses fausses alertes restent une limite.
+
+Preuve : [résultats propres au modèle reconstruit](preuves/livrable3/aya/reconstructed_test_v1.json).
+Protocole et provenance du ZIP : `ml/evaluation/RECONSTRUCTED_TEST.md`.
 
 ## Export des KPI historiques et protocole de finalisation
 
@@ -167,17 +189,24 @@ distincts, une observation avec panne et 0,0097 % d’observations avec panne.
 Les 84 alertes ne sont pas assimilées à 84 disques ni à 84 pannes. Ce rejeu
 de trois jours ne permet pas à lui seul de mesurer la performance à sept jours.
 
-## Limite du transfert à plus grand volume
+## Transfert à plus grand volume : problème résolu
 
 Une inférence batch complémentaire sur les 516 851 observations du livrable 2
 a réussi dans HDFS : zéro entrée invalide, 2 236 observations en alerte,
 zéro doublon d’offset et zéro décision incohérente après correction du contrôle.
-Le transfert de ces prédictions vers PostgreSQL a ensuite échoué par manque
-de mémoire Java pendant leur sérialisation vers Python (`toLocalIterator`).
+Le premier transfert a échoué pendant la sérialisation de partitions
+entières vers Python (`toLocalIterator`). Le correctif répartit chaque
+micro-lot en huit partitions et écrit directement depuis les workers,
+par groupes SQL de 100 lignes. Chaque partition a sa transaction ; un
+échec partiel peut être rejoué grâce à la clé primaire et à `ON CONFLICT`.
 
-La lecture SQL finale ne contient aucune prédiction du topic historique
-`cloudpredict.metrics.raw`. Les 516 851 observations visibles dans l’onglet
-KPI proviennent des agrégats historiques, pas d’un transfert terminé de
-516 851 prédictions. La démonstration PostgreSQL retenue porte sur les dix
-événements initiaux et les 10 307 événements multi-jours, bien identifiés
-par leurs topics. Le transfert volumineux est documenté comme non validé.
+Le 17 décembre 2026, le transfert complet a terminé sans erreur avec deux
+exécutants de 512 Mo. Le contrôle PostgreSQL du topic `cloudpredict.metrics.raw`,
+version `v1_reconstructed`, confirme 516 851 lignes, 2 236 alertes,
+zéro entrée invalide et aucun JSON brut absent. Les dix événements initiaux
+et les 10 307 événements multi-jours sont conservés dans leurs topics.
+Les KPI historiques et les alertes du modèle restent des mesures distinctes.
+
+La relance avec le même checkpoint a terminé sans nouveau micro-lot et
+sans changer les comptes SQL. Preuve :
+[contrôle PostgreSQL après reprise](preuves/livrable3/aya/postgres_historical_516851.txt).

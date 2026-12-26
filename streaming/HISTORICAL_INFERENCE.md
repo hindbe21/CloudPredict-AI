@@ -59,13 +59,15 @@ la taille des lots de lecture Parquet. La relance sur les sorties existantes
 a réussi : 516 851 sorties, zéro entrée invalide, 2 236 alertes,
 zéro doublon d’offset et zéro décision incohérente.
 
-Le transfert PostgreSQL, même avec un fichier par micro-lot et la lecture
-Parquet non vectorisée, a échoué par manque de mémoire Java lors de la
-sérialisation d’une partition vers Python dans `toLocalIterator`.
-La lecture SQL finale ne contient aucune prédiction de ce topic historique.
-Ce transfert volumineux est non validé ; il n’est pas requis pour consulter
-les KPI historiques ou démontrer l’inférence sur la campagne multi-jours.
-Les commandes de transfert ci-dessus restent un essai à optimiser, et ne
-doivent pas être présentées comme une procédure validée pour ce volume.
+Le premier transfert PostgreSQL échouait pendant la sérialisation d’une
+partition entière vers le driver dans `toLocalIterator`. Le correctif écrit
+directement depuis les workers : huit partitions, groupes SQL de 100 lignes,
+une transaction par partition et seuls les compteurs remontent au driver.
+La lecture Parquet reste non vectorisée, avec un fichier par micro-lot.
+Le transfert complet du 17 décembre 2026 a réussi avec deux exécutants de
+512 Mo : 516 851 prédictions, 2 236 alertes, zéro entrée invalide et aucun
+JSON brut absent dans PostgreSQL. Les identités Kafka et la version sont
+conservées. Les options `--batch-size 100 --partitions 8` rendent explicites
+les valeurs par défaut utilisées pour ce test.
 Les commandes doivent être lancées une par une, en attendant la fin de
 chaque application.

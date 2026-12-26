@@ -62,7 +62,6 @@ def main():
         if (clf.getRegParam(), clf.getElasticNetParam(), clf.getThreshold()) != (0.01, 0.5, 0.99):
             raise RuntimeError("Parametres recharges incorrects.")
 
-        # Verification fonctionnelle sur Validation sans cible ; aucun choix de modele.
         probe = (spark.read.parquet(args.data_base.rstrip("/") + "/validation")
                  .drop(target, label, weight).orderBy("date", "serial_number").limit(20))
         result = reloaded.transform(probe).select("date", "serial_number", "prediction", "probability")

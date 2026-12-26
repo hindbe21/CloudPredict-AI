@@ -10,7 +10,6 @@ from data_preparation.feature_engineering import (
 )
 
 
-# La capacite est representee en Go ; ni date, ni identifiant, ni cible.
 NUMERIC_FEATURES = SMART_COLUMNS + DERIVED_FEATURES + MISSING_FEATURES
 
 
