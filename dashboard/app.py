@@ -5,57 +5,35 @@ import pandas as pd
 import psycopg2
 import streamlit as st
 import db
+import ml_evaluation
+import ml_compact
+import disk_view
+import ui
 
 
-st.set_page_config(page_title="CloudPredict AI · Supervision", page_icon="💽", layout="wide")
-st.markdown("""<style>
-.block-container {max-width:1480px; padding-top:1.5rem; padding-bottom:3rem;}
-.cp-hero {background:linear-gradient(115deg,#10243b,#183c54); color:#fff;
- border-radius:18px; padding:30px 34px; margin-bottom:22px; display:flex;
- justify-content:space-between; align-items:center; flex-wrap:wrap; gap:18px;}
-.cp-hero h1 {color:#fff; font-size:2.15rem; padding:0; letter-spacing:-.04em;}
-.cp-hero p {color:#d4e5ee; margin:7px 0 0; font-size:1rem;}
-.cp-eyebrow {color:#7ee0d0; font-size:.9rem; letter-spacing:.12em; font-weight:600; margin-bottom:8px;}
-.cp-label {border:1px solid #66879d; border-radius:30px; padding:9px 16px;
- color:#e7f6f5; font-size:.9rem; white-space:nowrap;}
-[data-testid="stMetric"] {background:#fff; border:1px solid #dce5ed;
- border-radius:14px; padding:20px; box-shadow:0 3px 14px #10243b06;}
-[data-testid="stMetricValue"] {font-variant-numeric:tabular-nums;}
-[data-testid="stMetricLabel"] {font-size:1rem; color:#405670;}
-[data-testid="stTabs"] button {font-size:1rem;}
-[data-testid="stSidebar"] {border-right:1px solid #dce5ed;}
-@media(max-width:700px) {.cp-hero {padding:22px;} .cp-hero h1 {font-size:1.8rem;}}
-</style>""", unsafe_allow_html=True)
-st.markdown("""<div class="cp-hero"><div>
-<div class="cp-eyebrow">SUPERVISION DES DISQUES</div>
-<h1>CloudPredict AI</h1><p>Explorer les scores, examiner les alertes et suivre les données historiques.</p>
-</div><div class="cp-label">Horizon de prédiction · 7 jours</div></div>""", unsafe_allow_html=True)
+st.set_page_config(page_title="CloudPredict AI · Supervision", page_icon="💽", layout="wide",
+                   initial_sidebar_state="collapsed")
+ui.header()
 
 with st.sidebar:
     st.markdown("### Espace de supervision")
-    auto_refresh = st.toggle("Actualisation automatique", value=True)
+    auto_refresh = st.toggle("Actualisation automatique", value=False)
     st.caption("Toutes les dix secondes, tant que la page est ouverte.")
     st.divider()
     st.markdown("**Données Backblaze Q4 2025**")
-    st.write("Les relevés historiques sont rejoués dans Kafka pour la démonstration.")
+    st.caption("Rejeu historique · Octobre à décembre 2025")
     st.markdown("**Modèle expérimental**")
-    st.caption("Le pipeline reconstruit est distinct du modèle original évalué par Zohra. Les scores ne sont pas des probabilités calibrées.")
+    st.caption("Seuil 0,99 · Scores non calibrés")
     st.divider()
     st.caption("Consultation en lecture seule · PostgreSQL")
 
 
-def number(value):
-    return f"{int(value):,}".replace(",", " ")
-
-
-def plot(chart, height=260):
-    st.altair_chart(chart.properties(height=height).configure_axis(
-        labelFontSize=13, titleFontSize=14, gridColor="#e8eef3"
-    ).configure_view(stroke=None), use_container_width=True)
+number = ui.number
+plot = ui.chart
 
 
 def reset_filters(first, last):
-    st.session_state.update(topics=[], versions=[], status="Toutes", serial="", disk_detail="")
+    st.session_state.update(versions=[], status="Toutes", serial="", disk_detail="")
     if first and last:
         st.session_state["period"] = (first, last)
 
@@ -85,20 +63,27 @@ def dashboard():
         st.info("Aucune prédiction enregistrée. Lance le transfert HDFS vers PostgreSQL, puis actualise cette page.")
         return
     heading, actions = st.columns([3, 2])
-    heading.subheader("Prédictions et alertes")
+    heading.subheader("Détail par observation")
     with actions:
         refresh, reset = st.columns(2)
         refresh.button("Actualiser", use_container_width=True)
         reset.button("Réinitialiser les filtres", on_click=reset_filters,
                      args=(choices["first_day"], choices["last_day"]), use_container_width=True)
     with st.expander("Choisir la campagne et la période", expanded=True):
+        category = st.radio("Type de campagne pour le détail", ["Backblaze", "Validation technique", "Non classée"], horizontal=True)
         cols = st.columns([2, 2, 1.5])
-        topics = cols[0].multiselect("Topic Kafka", choices["kafka_topic"], key="topics", placeholder="Toutes les campagnes")
+        allowed = [t for t in choices["kafka_topic"] if disk_view.campaign_type(t) == {"Backblaze": "Rejeu Backblaze", "Validation technique": "Validation technique", "Non classée": "Non classée"}[category]]
+        if not allowed:
+            st.info("Aucune campagne de cette catégorie.")
+            return
+        if st.session_state.get("topic") not in allowed:
+            st.session_state.pop("topic", None)
+        topics = [cols[0].selectbox("Campagne (topic Kafka)", allowed, key="topic")]
         versions = cols[1].multiselect("Version du modèle", choices["model_version"], key="versions", placeholder="Toutes les versions")
         status = cols[2].selectbox("Décision", ["Toutes", "Alertes", "Sans alerte", "Entrées invalides"], key="status")
         left, right = st.columns(2)
         if choices["first_day"] and choices["last_day"]:
-            period = left.date_input("Dates des observations", value=(choices["first_day"], choices["last_day"]), key="period")
+            period = left.date_input("Dates des observations", value=(choices["first_day"], choices["last_day"]), key="period", format="DD/MM/YYYY")
             if len(period) != 2:
                 st.info("Sélectionne une date de début et une date de fin.")
                 return
@@ -106,7 +91,7 @@ def dashboard():
         else:
             first = last = None
         serial = right.text_input("Numéro de série exact", key="serial", placeholder="Rechercher un disque")
-        st.caption("Une sélection vide inclut toutes les campagnes. Les entrées rejetées sans date restent visibles.")
+        st.caption("Événements bruts, rejeux compris, d’une seule campagne. Les rejets sans date restent visibles.")
     try:
         scope = (versions, topics, first, last, status, serial)
         summary, daily, models, records = db.snapshot(*scope)
@@ -143,7 +128,7 @@ def dashboard():
             if not chart.empty:
                 field = "observations" if metric == "Observations" else "alerts"
                 plot(alt.Chart(chart).mark_bar(color="#087e8b" if field == "observations" else "#d96b36", cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
-                    x=alt.X("date:T", title="Date du relevé"),
+                    x=alt.X("date:T", title="Date du relevé", axis=alt.Axis(format="%d/%m", tickCount=6)),
                     y=alt.Y(f"{field}:Q", title=metric),
                     tooltip=[alt.Tooltip("date:T", title="Date"), alt.Tooltip("observations:Q", title="Observations"), alt.Tooltip("alerts:Q", title="Alertes")],
                 ))
@@ -173,6 +158,7 @@ def dashboard():
         st.button("Filtrer toute la vue sur les alertes", on_click=only_alerts)
         if alerts:
             st.dataframe(formatted_rows(alerts), hide_index=True, use_container_width=True,
+                         column_order=["Disque", "Score", "Date", "Modèle", "Version", "Seuil", "Topic", "Partition", "Offset"],
                          column_config={"Score": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.4f")})
             st.caption("Les 200 observations en alerte aux scores les plus élevés, selon les filtres actifs.")
         else:
@@ -183,7 +169,7 @@ def dashboard():
             st.session_state["disk_detail"] = ""
         selected = st.selectbox("Disque à examiner", available, key="disk_detail",
                                 format_func=lambda value: value or "Sélectionner un disque")
-        st.caption("Liste limitée à 100 disques, classés par nombre d’alertes puis score maximal. Utilise la recherche exacte en haut pour un autre disque.")
+        st.caption("Cette vue montre le maximum des événements bruts, rejeux compris. Liste limitée à 100 disques, classés par nombre d’alertes puis score maximal. Utilise la recherche exacte en haut pour un autre disque.")
         if selected:
             try:
                 history = db.disk_history(selected, versions, topics, first, last)
@@ -206,7 +192,11 @@ def dashboard():
 
     with data_tab:
         frame = formatted_rows(records)
-        st.dataframe(frame, hide_index=True, use_container_width=True,
+        shown = frame.copy()
+        shown.insert(0, "Décision", [ui.decision_label(r["alert"], r["status"]) for r in records])
+        first_columns = ["Décision", "Disque", "Score", "Date", "Modèle"]
+        st.dataframe(shown.style.map(ui.decision_style, subset=["Décision"]), hide_index=True, use_container_width=True,
+                     column_order=first_columns + [c for c in frame.columns if c not in first_columns + ["Alerte", "Prédiction", "Statut"]],
                      column_config={"Score": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.4f")})
         st.download_button("Exporter les observations affichées", frame.to_csv(index=False).encode("utf-8-sig"),
                            file_name="cloudpredict_predictions.csv", mime="text/csv")
@@ -217,7 +207,7 @@ def dashboard():
 @st.fragment(run_every="10s" if auto_refresh else None)
 def historical_kpi():
     st.subheader("Historique et pannes observées")
-    st.write("Les KPI Spark SQL décrivent les relevés Backblaze. Ils sont indépendants des alertes du modèle.")
+    st.caption("Relevés historiques · failure = 1 · Indépendants des alertes ML")
     try:
         datasets = db.kpi_datasets()
         if not datasets:
@@ -235,7 +225,7 @@ def historical_kpi():
     item, metrics = global_rows[0], global_rows[0]["metrics"]
     cards = st.columns(4)
     for card, label, key in zip(cards,
-            ["Observations historiques", "Disques distincts", "Observations avec panne"],
+            ["Observations historiques", "Disques distincts", "Relevés avec panne (failure = 1)"],
             ["observations", "disques_distincts", "observations_avec_panne"]):
         card.metric(label, number(metrics[key]))
     cards[3].metric("Observations avec panne (%)", f"{float(metrics['pct_observations_avec_panne']):.4f}")
@@ -247,8 +237,11 @@ def historical_kpi():
         st.markdown("#### Pannes constatées par date")
         if not daily.empty:
             daily = daily.sort_values("date")
-            plot(alt.Chart(daily).mark_bar(color="#d96b36").encode(
-                x=alt.X("date:T", title="Date"), y=alt.Y("observations_avec_panne:Q", title="Observations avec panne"),
+            peak = int(daily["observations_avec_panne"].max())
+            ticks = list(range(peak + 1)) if peak <= 10 else alt.Undefined
+            plot(alt.Chart(daily).mark_bar(color=ui.ORANGE).encode(
+                x=alt.X("date:T", title="Date", axis=alt.Axis(format="%d/%m", tickCount=6)),
+                y=alt.Y("observations_avec_panne:Q", title="Relevés avec panne", axis=alt.Axis(values=ticks, format="d", tickMinStep=1)),
                 tooltip=["date:T", "observations:Q", "observations_avec_panne:Q"],
             ))
     with right:
@@ -256,37 +249,57 @@ def historical_kpi():
         if not models.empty:
             top = models.sort_values("observations", ascending=False).head(12)
             plot(alt.Chart(top).mark_bar(color="#087e8b", cornerRadiusEnd=3).encode(
-                y=alt.Y("modele:N", sort="-x", title=None),
+                y=alt.Y("modele:N", sort="-x", title=None, axis=alt.Axis(labelOverlap=False, labelLimit=220)),
                 x=alt.X("observations:Q", title="Observations"),
                 tooltip=["modele:N", "observations:Q", "disques_distincts:Q", "observations_avec_panne:Q"],
-            ))
+            ), height=340)
     with st.expander("Consulter et exporter les résultats complets"):
         st.markdown("**Par date**")
-        st.dataframe(daily, hide_index=True, use_container_width=True)
+        labels = {"date": "Date", "modele": "Modèle", "observations": "Observations",
+                  "disques_distincts": "Disques distincts", "observations_avec_panne": "Avec panne",
+                  "pct_observations_avec_panne": "Avec panne (%)"}
+        st.dataframe(daily, hide_index=True, use_container_width=True, column_config=labels)
         st.markdown("**Par modèle**")
         if not models.empty:
-            st.dataframe(models.sort_values("observations", ascending=False), hide_index=True, use_container_width=True)
+            st.dataframe(models.sort_values("observations", ascending=False), hide_index=True, use_container_width=True, column_config=labels)
         st.download_button("Exporter les KPI quotidiens", daily.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"cloudpredict_kpi_{dataset}.csv", mime="text/csv")
         st.caption(f"Source des agrégats : {item['source_path']}")
 
 
-predictions_tab, historical_tab, methodology_tab = st.tabs(["Prédictions", "KPI historiques", "Modèle et lecture des résultats"])
+@st.fragment(run_every="10s" if auto_refresh else None)
+def disks_dashboard():
+    disk_view.show()
+
+
+predictions_tab, historical_tab, evaluation_tab, technical_tab = st.tabs(["Prédictions par disque", "Historique des données", "Évaluation ML", "Validation technique"])
 with predictions_tab:
-    dashboard()
+    disk_tab, observation_tab = st.tabs(["Disques à examiner", "Détail par observation"])
+    with disk_tab:
+        disks_dashboard()
+    with observation_tab:
+        dashboard()
+with evaluation_tab:
+    ml_summary, ml_detail = st.tabs(["Vue synthétique", "Protocole et résultats détaillés"])
+    with ml_summary:
+        ml_compact.show()
+    with ml_detail:
+        ml_evaluation.show()
 with historical_tab:
     historical_kpi()
-with methodology_tab:
-    st.subheader("Ce que montre cette démonstration")
-    st.write("Le pipeline reconstruit produit un score à partir des mesures SMART d’un relevé. Les décisions stockées utilisent un seuil fixé à 0,99, sans ajustement depuis les démonstrations.")
-    st.markdown("""
-| Élément | Comment le lire |
-| --- | --- |
-| Observation | Un événement Kafka pour un disque et une date ; un rejeu crée un nouvel offset. |
-| Alerte | Une décision positive du modèle ; ce n’est pas une panne confirmée. |
-| Disque en alerte | Un numéro de série avec au moins une observation signalée dans la sélection. |
-| Score | Une sortie du classificateur pondéré, sans calibration en probabilité réelle. |
-| Panne historique | Le champ `failure` du relevé, distinct de la cible future à sept jours. |
-| `v1_reconstructed` | Artefact reconstruit sur le PC d’intégration ; les métriques Test de l’original ne lui sont pas automatiquement attribuées. |
-""")
-    st.info("Les filtres et graphiques servent à explorer les données. Ils ne modifient ni les prédictions, ni le modèle, ni son seuil.")
+with technical_tab:
+    disk_view.technical()
+    with st.expander("Définitions et lecture des résultats"):
+        st.subheader("Ce que montre cette démonstration")
+        st.write("Le pipeline reconstruit produit un score à partir des mesures SMART d’un relevé. Les décisions stockées utilisent un seuil fixé à 0,99, sans ajustement depuis les démonstrations.")
+        st.markdown("""
+    | Élément | Comment le lire |
+    | --- | --- |
+    | Observation | Un événement Kafka pour un disque et une date ; un rejeu crée un nouvel offset. |
+    | Alerte | Une décision positive du modèle ; ce n’est pas une panne confirmée. |
+    | Disque en alerte | Un numéro de série avec au moins une observation signalée dans la sélection. |
+    | Score | Une sortie du classificateur pondéré, sans calibration en probabilité réelle. |
+    | Panne historique | Le champ `failure` du relevé, distinct de la cible future à sept jours. |
+    | `v1_reconstructed` | Artefact reconstruit et audité séparément sur Test ; résultats disponibles dans Évaluation ML. |
+    """)
+        st.info("Les filtres et graphiques servent à explorer les données. Ils ne modifient ni les prédictions, ni le modèle, ni son seuil.")

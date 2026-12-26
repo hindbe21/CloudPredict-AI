@@ -110,6 +110,79 @@ def kpi_datasets():
         return [r["dataset_id"] for r in cur.fetchall()]
 
 
+# Une ligne par disque et par date : la publication Kafka la plus recente remplace
+# les rejeux. kafka_timestamp est suppose etre l'heure de publication du producteur.
+def _daily_cte(topic, version, first_day, last_day, serial=""):
+    where, params = filters([version], [topic], first_day, last_day, serial=serial)
+    cte = """WITH scoped AS (SELECT serial_number, disk_model, event_date,
+            kafka_timestamp, inserted_at, model_version, kafka_partition,
+            kafka_offset, risk_score, alert, status, is_invalid, threshold
+            FROM predictions""" + where + """),
+        daily AS (SELECT DISTINCT ON (serial_number, event_date) * FROM scoped
+            WHERE event_date IS NOT NULL AND nullif(trim(serial_number),'') IS NOT NULL
+            ORDER BY serial_number, event_date, kafka_timestamp DESC NULLS LAST,
+                inserted_at DESC, kafka_partition DESC, kafka_offset DESC) """
+    return cte, params
+
+
+def campaign_bounds(topic, version):
+    with closing(connection()) as conn, conn.cursor() as cur:
+        cur.execute("""SELECT min(event_date), max(event_date) FROM predictions
+            WHERE kafka_topic=%s AND model_version=%s""", (topic, version))
+        return cur.fetchone()
+
+
+def disk_overview(topic, version, first_day, last_day, decision="Toutes", serial=""):
+    cte, params = _daily_cte(topic, version, first_day, last_day, serial)
+    cte += """, totals AS (SELECT count(*) AS observations,
+            count(*) FILTER (WHERE is_invalid AND event_date IS NOT NULL) AS invalids,
+            count(*) FILTER (WHERE event_date IS NULL) AS undated FROM scoped),
+        ranked AS (SELECT *, count(*) OVER (PARTITION BY serial_number) AS observations,
+            count(*) FILTER (WHERE alert) OVER (PARTITION BY serial_number) AS alerts,
+            row_number() OVER (PARTITION BY serial_number ORDER BY event_date DESC) AS rank
+            FROM daily),
+        latest AS (SELECT * FROM ranked WHERE rank=1) """
+    condition = {"Toutes": "", "Alerte au dernier relevé": " WHERE alert IS TRUE",
+                 "Alerte passée seulement": " WHERE alerts>0 AND status='scored' AND alert IS FALSE",
+                 "Sans alerte au dernier relevé": " WHERE status='scored' AND alert IS FALSE",
+                 "Dernier relevé invalide": " WHERE is_invalid IS TRUE"}[decision]
+    with closing(connection()) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(cte + """SELECT count(*) AS disks,
+            count(*) FILTER (WHERE alert) AS latest_alerts,
+            count(*) FILTER (WHERE is_invalid) AS latest_invalids,
+            count(*) FILTER (WHERE alerts>0) AS ever_alerts,
+            (SELECT invalids FROM totals) AS invalids,
+            (SELECT undated FROM totals) AS undated,
+            (SELECT observations FROM totals) AS observations FROM latest""", params)
+        summary = dict(cur.fetchone())
+        cur.execute(cte + """SELECT serial_number, disk_model, event_date, risk_score,
+            alert, status, threshold, model_version, alerts, observations,
+            count(*) OVER () AS filtered_count
+            FROM latest""" + condition + """ ORDER BY alert DESC NULLS LAST,
+            (alerts>0) DESC, risk_score DESC NULLS LAST, serial_number LIMIT 250""", params)
+        rows = [dict(r) for r in cur.fetchall()]
+        summary["filtered_disks"] = rows[0]["filtered_count"] if rows else 0
+        for row in rows:
+            row.pop("filtered_count")
+        return summary, rows
+
+
+def disk_daily(serial, topic, version, first_day, last_day):
+    cte, params = _daily_cte(topic, version, first_day, last_day, serial)
+    with closing(connection()) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(cte + """SELECT event_date, risk_score, threshold, alert, status
+            FROM daily ORDER BY event_date""", params)
+        return [dict(r) for r in cur.fetchall()]
+
+
+def campaign_inventory():
+    with closing(connection()) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute("""SELECT kafka_topic, model_version, count(*) AS observations,
+            count(*) FILTER (WHERE is_invalid) AS invalids, max(inserted_at) AS last_insert
+            FROM predictions GROUP BY kafka_topic, model_version ORDER BY kafka_topic""")
+        return [dict(r) for r in cur.fetchall()]
+
+
 def kpi_snapshot(dataset_id):
     with closing(connection()) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute("""SELECT scope, dimension, metrics, source_path, exported_at

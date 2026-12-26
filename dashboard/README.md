@@ -1,8 +1,73 @@
 # Dashboard CloudPredict AI
 
+## Organisation de la présentation
+
+Le thème partagé est défini dans `.streamlit/config.toml` et `ui.py`.
+Les décisions sont affichées avec des libellés et couleurs explicites,
+les dates au format français. Les tableaux et graphiques utilisent ces
+styles communs. Le test `test_appearance.py` vérifie notamment qu'un rejet
+ne devient pas une absence d'alerte et que l'avertissement Test reste visible.
+Ces tests ne remplacent pas une vérification visuelle dans le navigateur.
+
+La vue du parc privilégie les KPI, une répartition des dernières décisions
+et une liste compacte des disques. Filtres avancés, périmètre, fiabilité et
+relevés détaillés sont repliables. Le tableau affiche 250 disques maximum ;
+le graphique de répartition utilise les compteurs complets, avant filtre
+de décision. La synthèse ML présente les métriques Test, le classement des
+candidats sur Validation et une matrice de confusion visuelle du Test ; les
+jeux sont explicitement distingués. Le protocole détaillé reste accessible
+dans un sous-onglet séparé. Aucun indicateur ni règle métier n’est supprimé.
+
+Quatre espaces : Prédictions par disque, Historique des données, Évaluation
+ML et Validation technique. La première vue sélectionne une seule campagne
+Backblaze et une version. Elle distingue la décision au dernier relevé daté
+de l’existence d’une alerte plus ancienne sur la période. En cas de rejeu
+d’une même date, la dernière publication Kafka est retenue selon la règle
+décrite ci-dessous. Les compteurs concernent la campagne/période/version/recherche
+avant le filtre de décision ; le tableau et son export sont limités à
+250 disques. Les événements sans date restent comptés, mais ne définissent
+pas un dernier relevé ; les identifiants absents ne représentent pas un disque.
+
+Les campagnes Backblaze reconnues sont raw et multiday-v1 ; inference-demo,
+validation-20261217 et resilience-20261217 sont des validations techniques.
+Tout nouveau topic est « Non classée » jusqu’à ajout explicite dans disk_view.py.
+Le détail par observation permet de consulter ces catégories séparément,
+avec une seule campagne à la fois pour éviter le cumul des rejeux.
+Les graphiques historiques décrivent 2025, pas l’état actuel des disques.
+La vue quotidienne retient désormais une publication par disque et date,
+ordonnée par kafka_timestamp (heure de publication supposée dans notre
+producteur), puis par insertion et identité technique pour départager.
+Les compteurs de jours et l’historique utilisent la même règle, tandis
+que les événements bruts restent disponibles dans le détail par observation.
+Les rejets datés de la période et les événements sans date sont comptés
+séparément. Le filtre « Alerte passée seulement » exige un dernier relevé
+valide sans alerte ; un dernier relevé rejeté reste dans sa catégorie.
+L’actualisation automatique est désactivée par défaut. Les dates proposées
+correspondent à la campagne et à la version choisies. L’avertissement sur
+les périodes d’entraînement et la fiabilité Test est visible dans la vue.
+L’inventaire SQL et les preuves de tests ne constituent pas une supervision
+en temps réel des services. Les KPI de panne et les métriques ML sont séparés.
+
+## Évaluation ML
+
+L’onglet « Évaluation ML » présente les jeux Train/Validation/Test, la
+comparaison des candidats initiaux sur Validation, le modèle original
+optimisé sur Validation et l’audit Test distinct de `v1_reconstructed`.
+Les ratios précision/rappel/F1/accuracy sont affichés en pourcentage ;
+les AUC restent entre 0 et 1. La matrice de confusion concerne les
+observations disque/jour, pas les disques distincts.
+
+Les données sont un instantané versionné dans `ml_results/evaluation.json`,
+extrait des preuves listées dans son champ `sources`. L’image embarque
+ces résultats ; les modifier nécessite une reconstruction du dashboard.
+Aucun entraînement ou nouvel audit n’est déclenché par la consultation.
+Les filtres de campagnes ne modifient pas ces évaluations sauvegardées.
+Les KPI historiques restent accessibles séparément et comptent `failure=1`,
+pas les labels `failure_next_7_days`.
+
 Application Streamlit locale qui consulte la table PostgreSQL `predictions`.
-L’interface comporte trois espaces : Prédictions, KPI historiques et lecture
-du modèle. Elle affiche les observations, disques distincts, alertes et
+L’interface comporte les quatre espaces décrits ci-dessus. Le détail par
+observation affiche les observations, disques distincts, alertes et
 entrées invalides, avec des filtres par version, topic, période et numéro
 de série exact. Les filtres peuvent être réinitialisés en une action.
 
